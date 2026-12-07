@@ -130,6 +130,13 @@ nav.tabs { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surf
 .timer .cue { font-size: 20px; max-width: 30ch; margin: 0 auto; }
 .timer.rest .clock { color: var(--warn); }
 .status { font-size: 13px; color: var(--muted); }
+.moves { margin: 0; padding-left: 26px; columns: 2; column-gap: 20px; font-size: 16px; line-height: 1.6; }
+.moves li::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cx-count { text-align: center; font-family: var(--f-display); }
+.cx-count .num { font-size: 72px; line-height: 1; }
+.cx-count .muted { font-size: 22px; }
+button.bigtap { width: 100%; min-height: 120px; font-size: 36px; letter-spacing: .04em; border-radius: 14px; touch-action: manipulation; }
+@media (max-width: 360px) { .moves { columns: 1; } }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(80px + env(safe-area-inset-bottom, 0px)); background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; z-index: 40; font-size: 15px; max-width: calc(100% - 32px); }
 @media (prefers-reduced-motion: no-preference) { .bar i { transition: width .4s; } }
 @media (max-width: 380px) { .stats { grid-template-columns: 1fr 1fr; } .tab { font-size: 14px; letter-spacing: .03em; } }
@@ -364,7 +371,10 @@ const EX = {
   scap:     { name: 'Scapular pull-down', cue: 'From the hang, pull shoulder blades down without bending the elbows.' },
   negative: { name: 'Assisted negative pull-up', cue: 'Step off the box at the top, lower over 5–10 s.' },
   traction: { name: 'Foot-assisted traction', cue: 'Feet on the box, take only as much weight through the hands as feels easy.' },
+  complex:  { name: 'Kettlebell complex', cue: '5 reps of each move, straight down the list. One pass = one round.' },
 };
+const COMPLEX_MOVES = ['Rows', 'Deadlifts', 'Goblet cleans', 'Goblet squats', 'Clean, goblet, press', 'Horizontal press', 'Curls', 'Pullovers', 'Halo left', 'Halo right', 'Swings'];
+const COMPLEX_BELLS = [10, 15, 20];
 function planFor(S, date, opt = {}) {
   const now = opt.now || Date.now();
   if (redFlagLocked(S)) return { key: 'locked', title: 'Training paused', locked: true, note: 'A red flag is logged. See a doctor, then clear it in Settings.', items: [] };
@@ -374,6 +384,9 @@ function planFor(S, date, opt = {}) {
   const sg = safeguard(S, now).active;
   const dow = opt.dow != null ? opt.dow : new Date(date).getDay();
   const p = S.profile;
+  if (dow === 'cx') return { key: 'cx', title: 'Kettlebell complex', caution: sg,
+    note: sg ? 'Safeguard on: use the 10 kg bell and leave out the swings until it clears.' : '5 reps of each move, 6 rounds.',
+    items: [{ ex: 'complex', kind: 'rounds', target: 6, reps: 5, kg: COMPLEX_BELLS.includes(p.complexKg) ? p.complexKg : 15 }] };
   if (dow === 1) {
     if (sg && p.downgradeMonday !== false) return { key: 'mon', title: 'Heavy Engine', downgraded: true, note: 'Safeguard on: carries only, lighter bag.', items: [
       { ex: 'carry', kind: 'distance', sets: 3, metres: 50, kg: 10 }] };
@@ -402,7 +415,7 @@ function planFor(S, date, opt = {}) {
     }
     return { key: 'fri', title: 'Bodyweight + Pull-Up Path', downgraded: sg, note: sg ? 'Safeguard on: hangs become foot-assisted traction.' : `Pull-up ladder stage ${stage}.`, items };
   }
-  return { key: 'rest', title: 'Rest day', note: 'Kettle squat still counts. Walk, work, recover.', items: [] };
+  return { key: 'rest', title: 'Rest day', note: 'Kettle squat still counts. Fancy more? The kettlebell complex is on the Train tab.', items: [] };
 }
 
 /* ===== App: state, storage, views ===== */
@@ -852,11 +865,12 @@ function vTrain(c) {
   if (!UI.draft || UI.draft.key !== plan.key + dow + (plan.downgraded ? 'd' : '')) UI.draft = makeDraft(plan, dow);
   const dr = UI.draft;
   const done = allWorkouts(S).filter(w => w.date === c.k);
-  const chips = [[1, 'Mon · Heavy'], [3, 'Wed · ABC'], [5, 'Fri · Bodyweight']];
+  const chips = [[1, 'Mon · Heavy'], [3, 'Wed · ABC'], [5, 'Fri · Bodyweight'], ['cx', 'Kettlebell complex']];
+  if (dow === 'cx') restoreCx(dr);
   return header(c, 'Train') + banners(c) + `
   <div class="card"><h2>Session</h2><div class="btns">${chips.map(([d, l]) => `<button class="sm ${d === dow ? 'primary' : ''}" data-act="pickDay" data-dow="${d}">${l}</button>`).join('')}</div>
-  <p class="muted small">Today is ${DOW[new Date(c.now).getDay()]}. Pick another session if you swapped days.</p></div>
-  <div class="card"><div class="row"><h3>${esc(plan.title)}</h3>${plan.downgraded ? '<span class="tag warn">Downgraded</span>' : ''}</div><p class="muted">${esc(plan.note)}</p>
+  <p class="muted small">Today is ${DOW[new Date(c.now).getDay()]}. Pick another session if you swapped days, or the complex any day.</p></div>
+  <div class="card"><div class="row"><h3>${esc(plan.title)}</h3>${plan.downgraded ? '<span class="tag warn">Downgraded</span>' : plan.caution ? '<span class="tag warn">Safeguard on</span>' : ''}</div><p class="${plan.caution ? '' : 'muted'}">${esc(plan.note)}</p>
   ${plan.items.length ? dr.items.map((it, ii) => exHtml(it, ii)).join('') : ''}
   ${plan.items.length ? `<div class="btns"><button class="primary" data-act="saveSession">Save session</button></div>` : ''}
   ${UI.msg.train ? `<div class="msg ok">${esc(UI.msg.train)}</div>` : ''}
@@ -878,6 +892,7 @@ function exHtml(it, ii) {
   const spec = it.kind === 'amrap' ? `${it.minutes} min AMRAP · ${it.rest ? it.rest + ' s rest between arms' : 'alternate arms, no rest'}${it.kg ? ' · ' + it.kg + ' kg' : ''}`
     : it.kind === 'time' ? `${nSets} × ${it.secs} s` : it.kind === 'distance' ? `${nSets} × ${it.metres} m · ${it.kg} kg`
     : `${nSets} × ${it.target || it.reps}${it.perSide ? ' ' + it.perSide : ''}${it.kg ? ' · ' + it.kg + ' kg' : ''}${it.cap ? ' · cap ' + it.cap : ''}`;
+  if (it.kind === 'rounds') return cxHtml(it, ii);
   let body = '';
   if (it.kind === 'amrap') body = `<div class="row"><span class="row" style="gap:8px">Rounds (both arms) <span class="step"><button class="sm" data-act="roundStep" data-i="${ii}" data-d="-1" aria-label="Fewer rounds">−</button><span class="num">${it.rounds}</span><button class="sm" data-act="roundStep" data-i="${ii}" data-d="1" aria-label="More rounds">+</button></span></span><button class="primary sm" data-act="amrap" data-i="${ii}">Start 10-min timer</button></div>`;
   else body = `<div class="sets">${it.sets.map((s, si) => `<div class="set"><span class="num muted">${si + 1}</span>
@@ -1105,7 +1120,7 @@ function paintTimer() {
 
 /* ---------- actions ---------- */
 function toast(m) { UI.toast = m; render(); clearTimeout(UI.tt); UI.tt = setTimeout(() => { UI.toast = null; $('#toast').hidden = true; }, 2600); }
-function go(v) { UI.view = v; UI.msg = {}; UI.confirmEnd = UI.confirmClear = false; try { history.replaceState(null, '', '#' + v); } catch (e) {} render(); try { window.scrollTo(0, 0); } catch (e) {} }
+function go(v) { if (v !== 'train' && !UI.timer) { try { wakeLock && wakeLock.release(); wakeLock = null; } catch (e) {} } UI.view = v; UI.msg = {}; UI.confirmEnd = UI.confirmClear = false; try { history.replaceState(null, '', '#' + v); } catch (e) {} render(); try { window.scrollTo(0, 0); } catch (e) {} }
 /* "HH:MM" -> timestamp in the last 24 h (a time later than now means yesterday) */
 function pastTime(hhmm, now) {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm || ''); if (!m) return null;
@@ -1146,8 +1161,37 @@ function logMeal(cat, override) {
   UI.msg.meal = (!r && (cat === 'alcohol' || cat === 'sugar')) ? { v: 'warn', msg: 'Logged. The plan is zero alcohol and zero sugar.' } : { v: 'ok', msg: CAT[cat].label + ' logged.' };
   UI.pendingMeal = null; saveMonth(now); render();
 }
+/* ---------- Kettlebell complex: rounds only ---------- */
+function lastCx() { return allWorkouts(S).filter(w => w.day === 'cx').pop() || null; }
+function cxHtml(it, ii) {
+  const last = lastCx(), li = last && last.items[0];
+  return `<div class="ex">
+    <div class="stack" style="gap:6px"><span class="small muted">Bell</span>
+      <div class="seg" role="group" aria-label="Bell weight">${COMPLEX_BELLS.map(kg => `<button class="sm" aria-pressed="${it.kg === kg}" data-act="cxBell" data-i="${ii}" data-kg="${kg}">${kg} kg</button>`).join('')}</div></div>
+    <ol class="moves">${COMPLEX_MOVES.map(m => `<li>${m}</li>`).join('')}</ol>
+    <p class="muted small">${it.reps} reps each · target ${it.target} rounds${last ? ` · last time ${li.rounds} round${li.rounds === 1 ? '' : 's'} at ${li.kg} kg, ${fmtDate(last.t)}` : ''}</p>
+    <div class="cx-count"><span class="num">${it.rounds}</span><span class="muted"> / ${it.target} rounds</span>${it.rounds >= it.target ? ' <span class="tag">Target reached</span>' : ''}</div>
+    <button class="primary bigtap" data-act="cxRound" data-i="${ii}" data-d="1">+1 round</button>
+    <div class="row small"><span class="muted">${it.startedAt ? 'First round logged ' + fmtTime(it.startedAt) + ' · screen stays on' : 'Tap after each full pass of the list'}</span>${it.rounds ? `<button class="sm ghost" data-act="cxRound" data-i="${ii}" data-d="-1">Undo</button>` : ''}</div>
+  </div>`;
+}
+function stashCx() { try { const dr = UI.draft; if (dr && dr.dayKey === 'cx') localStorage.setItem('reset-cx', JSON.stringify({ k: dateKey(Date.now()), it: dr.items[0] })); } catch (e) {} }
+function restoreCx(dr) {
+  if (dr.restored) return; dr.restored = true;
+  try { const s = JSON.parse(localStorage.getItem('reset-cx') || 'null'); if (s && s.k === dateKey(Date.now()) && s.it && s.it.rounds) Object.assign(dr.items[0], { rounds: s.it.rounds, kg: s.it.kg, startedAt: s.it.startedAt }); } catch (e) {}
+}
 function saveSession() {
   const dr = UI.draft, now = Date.now(), k = dateKey(now);
+  if (dr.dayKey === 'cx') {
+    const it = dr.items[0];
+    if (!it.rounds) return toast('Log at least one round first.');
+    month(now).workouts.push({ t: now, date: k, day: 'cx', title: `Kettlebell complex · ${it.kg} kg · ${it.rounds} round${it.rounds === 1 ? '' : 's'}`, downgraded: false,
+      items: [{ ex: 'complex', kind: 'rounds', rounds: it.rounds, kg: it.kg, reps: it.reps, moves: COMPLEX_MOVES.length, mins: it.startedAt ? Math.round((now - it.startedAt) / 60000) : null, sets: [] }] });
+    day(k).workout = true;
+    try { localStorage.removeItem('reset-cx'); } catch (e) {}
+    try { wakeLock && wakeLock.release(); } catch (e) {}
+    UI.draft = null; UI.msg.train = `Saved: ${it.rounds} rounds at ${it.kg} kg (${it.rounds * it.reps * COMPLEX_MOVES.length} reps).`; saveMonth(now); return render();
+  }
   const items = dr.items.map(it => ({ ex: it.ex, kind: it.kind, rounds: it.rounds, sets: it.sets.map(s => ({ reps: it.kind === 'reps' ? s.reps : null, secs: it.kind === 'time' ? (s.done ? s.secs : 0) : null, metres: it.kind === 'distance' ? (s.done ? s.metres : 0) : null, ok: s.ok })) }));
   month(now).workouts.push({ t: now, date: k, day: dr.dayKey, title: dr.title, downgraded: dr.downgraded, items });
   day(k).workout = true;
@@ -1221,8 +1265,14 @@ document.addEventListener('click', e => {
       UI.sheet = null; saveMonth(now);
       return toast(s.rfLeg || s.rfSaddle || s.rfBladder ? 'Red flag saved. See a doctor today.' : +s.pain >= 4 ? 'Saved. Safeguard is on.' : 'Check-in saved.');
     }
-    case 'pickDay': UI.trainDow = +a.dataset.dow; UI.msg.train = null; return render();
+    case 'pickDay': UI.trainDow = a.dataset.dow === 'cx' ? 'cx' : +a.dataset.dow; UI.msg.train = null; return render();
     case 'step': { const s = it.sets[+a.dataset.s]; s.reps = Math.max(0, Math.min(it.cap || 50, s.reps + +a.dataset.d)); return render(); }
+    case 'cxRound': {
+      it.rounds = Math.max(0, (it.rounds || 0) + +a.dataset.d);
+      if (+a.dataset.d > 0) { if (!it.startedAt) it.startedAt = Date.now(); lockWake(); beep(880, .08); try { navigator.vibrate && navigator.vibrate(40); } catch (x) {} }
+      stashCx(); return render();
+    }
+    case 'cxBell': it.kg = +a.dataset.kg; S.profile.complexKg = it.kg; save('profile'); stashCx(); return render();
     case 'roundStep': it.rounds = Math.max(0, (it.rounds || 0) + +a.dataset.d); return render();
     case 'toggleSet': { const s = it.sets[+a.dataset.s]; s.done = !s.done; return render(); }
     case 'setTimer': { const s = it.sets[+a.dataset.s]; return openTimer({ title: EX[it.ex].name + ' · set ' + (+a.dataset.s + 1), secs: s.secs, cue: EX[it.ex].cue, onClose: done => { if (done) s.done = true; } }); }
